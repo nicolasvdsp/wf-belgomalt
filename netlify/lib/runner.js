@@ -71,7 +71,7 @@ async function deleteOne(client, { collectionId, originoId }) {
 // ---------------------------------------------------------------------------
 
 async function syncLot(lot, { client, collections, resolveAsset }) {
-  const originoId = String(lot?.id_lot);
+  const originoId = String(lot?.lot_id);
   const startedAt = Date.now();
   const failuresBefore = resolveAsset.failures.length;
 
@@ -202,7 +202,7 @@ async function runSync({ mode, config, originoIdFilter = null }) {
   }
 
   const targeted = originoIdFilter
-    ? lots.filter((lot) => String(lot?.id_lot) === String(originoIdFilter))
+    ? lots.filter((lot) => String(lot?.lot_id) === String(originoIdFilter))
     : lots;
 
   if (originoIdFilter && targeted.length === 0) {
@@ -221,7 +221,7 @@ async function runSync({ mode, config, originoIdFilter = null }) {
 
   const results = [];
   for (const lot of targeted) {
-    const originoId = String(lot?.id_lot);
+    const originoId = String(lot?.lot_id);
     const skip = shouldSkipLot(lot);
     if (skip.skip) {
       logEvent('info', { event: 'lot_skipped', mode, originoId, reason: skip.reason });

@@ -68,7 +68,7 @@ A Netlify Function at `netlify/functions/origino-sync.js` pulls every lot from t
 Upsert order: Beers → Scrollytelling → Quiz (master first, so satellites can reference it).
 Delete order: Quiz → Scrollytelling → Beers (satellites first, no dangling refs).
 
-Each collection carries its own `origino-id` (= Origino `id_lot`) for idempotent lookup.
+Each collection carries its own `origino-id` (= Origino `lot_id`) for idempotent lookup.
 
 ### Triggers
 

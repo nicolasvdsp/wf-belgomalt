@@ -1,10 +1,26 @@
 /**
- * Translates an Origino lot ({ id_lot, data }) into three Webflow `fieldData`
- * shapes — one per CMS collection in the 3-collection architecture:
+ * Translates an Origino lot into three Webflow `fieldData` shapes — one per
+ * CMS collection in the 3-collection architecture:
  *
  *   Beers (unlock/master)  ← shared identity + images + numeric metrics
  *   Scrollytelling         ← journey JSON + ingredient quotes, refs Beers
  *   Quiz                   ← placeholder, refs Beers (content fully manual)
+ *
+ * Origino v2 envelope (as of 2026-12-07):
+ *   {
+ *     lot_id, lot_name, company_id, company_name, box_id, box_name,
+ *     data: {
+ *       beer_name, beer_logo, beer_image, beer_batch, brewing_date,
+ *       usage_of_pure_malt, co2_footprint_beer_production, journey,
+ *       beer_ingredient_{1,2,3}, beer_ingredient_{1,2,3}_quote,
+ *       assets, expiration_date, filing_date
+ *     }
+ *   }
+ *
+ * The lot's unique id is `lot_id` (previously `id_lot` in v1). The `brewery`
+ * field is now sourced directly from the envelope's `box_name` instead of
+ * walking `data.journey` for a step with tipoId:34 — same value for existing
+ * data, safer going forward.
  *
  * Fields the sync DOES NOT touch (left for the content team to manage in
  * Webflow Designer): `beer---cap` on Beers, `grains---description` on
@@ -14,11 +30,13 @@
  * a `resolveAsset(rawBlob)` function that returns `{ fileId, url }` (or
  * null). Image fields are only included when resolution succeeds.
  *
- * Field slugs below are the Webflow-assigned slugs (verified 2026-06-03):
+ * Field slugs below are the Webflow-assigned slugs (verified 2026-12-07):
  *
  *   Beers:          origino-id, name, slug, brewery, beer---logo,
  *                   beer---image, beer---batch, brewing-date,
- *                   usage-of-pure-malt, co2-footprint-kg, raw-origino-json
+ *                   usage-of-pure-malt, co2-footprint-kg, raw-origino-json,
+ *                   lot-name, company-name, company-id, box-id,
+ *                   expiration-date, filing-date, assets-json
  *                   (hand-managed: beer---cap, scrollytelling, quiz)
  *   Scrollytelling: origino-id, name, slug, beer (ref), journey---json,
  *                   water---description, hops---description, yeast---description
@@ -28,8 +46,6 @@
  */
 
 const { ORIGINO_ID_FIELD } = require('./webflow-client');
-
-const BREWERY_TIPO_ID = '34';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -94,16 +110,6 @@ function extractIngredientDescriptions(data) {
 }
 
 /**
- * The Beers collection has a `brewery` text field. Origino has no top-level
- * brewery, but every journey ends at a step with `tipoId: '34'` (Breweries).
- */
-function extractBreweryName(data) {
-  const journey = Array.isArray(data?.journey) ? data.journey : [];
-  const step = [...journey].reverse().find((j) => String(j?.tipoId) === BREWERY_TIPO_ID);
-  return step?.title || '';
-}
-
-/**
  * Inline-resolve every `logo` blob inside the journey to a permanent Webflow
  * asset URL. The shape of each step is otherwise preserved so the front-end
  * can keep using the same field names. When resolution fails, `logo` is set
@@ -147,7 +153,7 @@ function shouldSkipLot(lot) {
 
 async function mapToUnlock(lot, resolveAsset) {
   const data = lot?.data || {};
-  const originoId = String(lot?.id_lot);
+  const originoId = String(lot?.lot_id);
 
   const name = data.beer_name;
   const slug = toSlug(name);
@@ -161,7 +167,13 @@ async function mapToUnlock(lot, resolveAsset) {
     name,
     slug,
     [ORIGINO_ID_FIELD]: originoId,
-    brewery: extractBreweryName(data),
+    // Envelope fields (Origino v2) — safe to always write; empty string
+    // overwrites any stale value and keeps the UI predictable.
+    brewery: String(lot?.box_name || ''),
+    'lot-name': String(lot?.lot_name || ''),
+    'company-name': String(lot?.company_name || ''),
+    'company-id': lot?.company_id != null ? String(lot.company_id) : '',
+    'box-id': lot?.box_id != null ? String(lot.box_id) : '',
     'raw-origino-json': JSON.stringify(data),
   };
 
@@ -171,11 +183,27 @@ async function mapToUnlock(lot, resolveAsset) {
   const brewingDate = toDateTime(data.brewing_date);
   if (brewingDate) fieldData['brewing-date'] = brewingDate;
 
+  const expirationDate = toDateTime(data.expiration_date);
+  if (expirationDate) fieldData['expiration-date'] = expirationDate;
+
+  const filingDate = toDateTime(data.filing_date);
+  if (filingDate) fieldData['filing-date'] = filingDate;
+
   const malt = toNumber(data.usage_of_pure_malt);
   if (malt !== undefined) fieldData['usage-of-pure-malt'] = malt;
 
   const co2 = toNumber(data.co2_footprint_beer_production);
   if (co2 !== undefined) fieldData['co2-footprint-kg'] = co2;
+
+  // `assets` is sometimes a JSON-encoded string (e.g. "[\"30841\",...]")
+  // and sometimes a plain array, depending on the lot. Serialize whatever
+  // we got so the Webflow text field always contains valid JSON.
+  if (data.assets != null) {
+    const serialized = typeof data.assets === 'string'
+      ? data.assets
+      : JSON.stringify(data.assets);
+    fieldData['assets-json'] = serialized;
+  }
 
   const logoField = toImageField(logo);
   if (logoField) fieldData['beer---logo'] = logoField;
@@ -192,7 +220,7 @@ async function mapToUnlock(lot, resolveAsset) {
 
 async function mapToScrollytelling(lot, unlockItemId, resolveAsset) {
   const data = lot?.data || {};
-  const originoId = String(lot?.id_lot);
+  const originoId = String(lot?.lot_id);
   const name = data.beer_name;
   const slug = toSlug(name);
 
@@ -219,7 +247,7 @@ async function mapToScrollytelling(lot, unlockItemId, resolveAsset) {
 
 function mapToQuiz(lot, unlockItemId) {
   const data = lot?.data || {};
-  const originoId = String(lot?.id_lot);
+  const originoId = String(lot?.lot_id);
   const name = data.beer_name;
   const slug = toSlug(name);
 
@@ -239,6 +267,5 @@ module.exports = {
   mapToQuiz,
   shouldSkipLot,
   toSlug,
-  extractBreweryName,
   extractIngredientDescriptions,
 };

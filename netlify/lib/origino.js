@@ -1,7 +1,18 @@
 /**
  * Thin wrapper around the Origino "list everything" endpoint.
  *
- * The endpoint returns a JSON array of `{ id_lot: string, data: object }`.
+ * The endpoint returns a JSON array of lot envelopes (Origino v2):
+ *   {
+ *     lot_id, lot_name,
+ *     company_id, company_name,
+ *     box_id, box_name,
+ *     data: { beer_name, beer_logo, beer_image, beer_batch,
+ *             brewing_date, usage_of_pure_malt,
+ *             co2_footprint_beer_production, journey,
+ *             beer_ingredient_{1,2,3}, beer_ingredient_{1,2,3}_quote,
+ *             assets, expiration_date, filing_date }
+ *   }
+ *
  * Only fully-filled lots include the full beer field set (beer_name,
  * beer_logo, beer_image, beer_ingredient_*). All image URLs inside the
  * payload are S3 signed URLs with a 15-minute lifetime — the asset
